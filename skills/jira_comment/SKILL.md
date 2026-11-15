@@ -12,6 +12,8 @@ description: Use when posting a comment/note (备注) to a Jira issue on jira-ph
 - **issue key 或 URL**（如 `LSQ69-2535` / `https://jira-phone.mioffice.cn/browse/LSQ69-2535`）。
 - **场景 + 字段内容**（caller 提供，见下两种格式）。
 
+**缺必填 → STOP**：缺 issue key/URL，或 caller 未提供场景+字段内容 → STOP 报 caller（本 skill 只 post caller 提供的内容，不分析、不生成结论、不臆造字段）。
+
 ## Pick MCP server by host
 | Jira host | MCP server | 工具 |
 |---|---|---|

@@ -1,135 +1,136 @@
 ---
 name: code_analytic
-description: Use when analyzing code to locate a bug's root cause — reading a key method's full body, tracing its complete parent call-stack to entry, tracing every child callee's full sub-call-stack to the state-change root, and recording the frame-by-frame analysis. Also use when accumulating analyzed module/file/method knowledge into a shared context index for future lookups.
+description: 当分析代码以定位 bug 根因时使用——读关键方法的完整方法体、追其完整父调用栈到入口、追每个子被调用方的完整子调用栈到状态变更根点、逐帧记录分析。也用于把已分析的模块/文件/方法知识累积进共享 context 索引供后续查找。
 ---
 
-# Code Analytic
+# 代码分析（Code Analytic）
 
-## Overview
-A disciplined method for analyzing source code to locate a root cause with verifiable, gap-free evidence. Core principles: (1) **the key method is either located by byte-exact matching of the key log / error text to the code that emits it (Type 1 input) OR given directly as an accurate method name (Type 2 input) — no guessing, no inference**; (2) **no root-cause conclusion before the complete parent + child call stacks are read end-to-end**; (3) **read ALL code under `$PWD` recursively in real time — regardless of directory structure, naming, or layout; all code analysis is based ONLY on actually searching/reading the entire `$PWD` tree (`grep` / `rg` / `Read` / LSP `findReferences` / `incomingCalls` / `outgoingCalls`), **not a narrow 'project directory' or single-module subset**; no external context (session history, other issues, caller assumptions, or the `context.md` index used as a conclusion) is a code-knowledge source.** Symptom-level patches are failure.
+## 概述
+一种分析源码以定位根因的纪律化方法，产出可验证、无缺口的证据。核心原则：(1) **关键方法要么通过把关键日志 / 错误文本与发射它的代码做字节精确匹配来定位（Type 1 输入），要么作为准确方法名直接给出（Type 2 输入）——不猜测、不推断**；(2) **完整父 + 子调用栈端到端读完之前，不下根因结论**；(3) **实时递归读取 `$PWD` 下所有代码——不管目录结构、命名或布局；所有代码分析只基于实际搜索 / 读取整个 `$PWD` 树（`grep` / `rg` / `Read` / LSP `findReferences` / `incomingCalls` / `outgoingCalls`），不是窄的「项目目录」或单模块子集；不参考任何外部上下文（session 历史、其他问题、caller 假设、或把 `context.md` 索引当结论）作为代码知识来源。** 症状级补丁是失败。
 
-## Input
-The skill **receives one of two entry types** as its starting point:
+## 输入
+本 skill **接收两种入口类型之一**作为起点：
 
-1. **Key log / error content** (Type 1 — for the log path) — the raw log lines / error strings / exception text from the problem, pasted verbatim (byte-for-byte as they appear in the log file, with timestamps / tags / payload intact). The skill does byte-exact log→code matching to locate the key method (see Log-to-code matching). Used when the entry is a log symptom.
-2. **An accurate method name** (Type 2 — for the direct-entry path, e.g. a crash with a symbolicated frame) — a method name (or the enclosing method of a `file:line`). The skill **skips log→code matching** (the key method is already given) and starts directly from Capability 1: read the method's full body, then trace call stacks.
+1. **关键日志 / 错误内容**（Type 1——日志路径）——来自问题的原始日志行 / 错误串 / 异常文本，逐字粘贴（与日志文件中字节一致，时间戳 / tag / payload 完整保留）。本 skill 做字节精确 log→code 匹配来定位关键方法（见日志到代码匹配）。入口是日志症状时用。
+2. **准确方法名**（Type 2——直入路径，如带符号化帧的崩溃）——一个方法名（或 `file:line` 的 enclosing method）。本 skill **跳过 log→code 匹配**（关键方法已给出），直接从能力 1 开始：读方法完整方法体，再追调用栈。
 
-All four capabilities work outward from the key method (located by matching OR given directly).
+四个能力都从关键方法（靠匹配定位或直接给出）向外展开。
 
-Obtaining the logs (downloading / decrypting) is the caller's responsibility; **the log → code matching is the skill's job — but only when the entry is Type 1 (log content)**. When the entry is Type 2 (method name), no matching is needed.
+获取日志（下载 / 解密）是 caller 的责任；**log→code 匹配是本 skill 的职责——但仅当入口是 Type 1（日志内容）时**。入口为 Type 2（方法名）时无需匹配。
 
-## Output
-The skill's output is **the complete code of the key method + the complete code of the entire call context — with no omissions.** Every method in the key method's parent + child call stacks must be output as its **complete method code** (full method body, verbatim — every line), not just a `file:line` reference or a single invoking line. Nothing may be skipped, summarized, or dropped.
+**缺必填 → STOP**：既无 Type 1（关键日志/错误内容）也无 Type 2（准确方法名）入口时，STOP 并向 caller 报告缺关键方法入口——不得在无关键方法的情况下继续（无经验证匹配 / 无方法名 → 无关键方法 → 无根因结论）。
 
-Concretely the output comprises:
-- **Key method's complete code** — the full method body (verbatim, every line) of the key method + its file context (class properties, lifecycle, related helpers, protocol conformance); inputs / return / side effects; pre/post conditions; dependent properties/state.
-- **Parent call-stack (every path → entry) — each frame's complete code** — every caller traced to its entry point; **each frame's full method code (verbatim)** + calling logic / trigger condition / passed arguments / who calls *that*.
-- **Child call-stack (every callee → state-change root) — each frame's complete code** — every callee inside the key method traced to where state actually changes (property write / persistence / notification / UI refresh / task start); **each callee's full method code (verbatim)**, every branch traced independently.
-- **Full sub-call-stack of each child callee** — repeated end-to-end from the key method to every leaf state-change; each frame's complete method code.
-- **Per-frame record** (every frame in both stacks) — tool used (Grep / LSP `findReferences` / `incomingCalls` / `outgoingCalls`), call site `file:line`, the exact line invoking the next frame.
-- **Completeness Gate result** — Self / Parent stack / Child stack self-check (see Completeness Gate).
-- **Black-box boundaries** — where tracing stopped and why, per the [Stop-tracing boundary](#stop-tracing-boundary).
-- **Context Knowledge Index update** — `$HOME/WorkSpace/<project-hash>/context.md` path.
+## 输出
+本 skill 的输出是**关键方法的完整代码 + 整个调用上下文的完整代码——无省略。** 关键方法父 + 子调用栈中的每个方法都必须作为其**完整方法代码**（完整方法体，逐字——每行）输出，不是只 `file:line` 引用或单行调用行。不得跳过、总结或丢弃。
 
-**No omissions (铁律):** the key method's complete code + every call-stack frame's complete method code must appear in the output — **not `file:line`-only, not invoking-line-only, not summarized**. Every line of every relevant method's body must be output verbatim. If a frame's code cannot be read (black-box per the Stop-tracing boundary, or missing), the gap is marked explicitly with its impact on the conclusion — never silently dropped, never filled with speculation.
+具体输出包含：
+- **关键方法分析 + 结构性文件上下文**——关键方法的输入 / 返回 / 副作用；前 / 后置条件；依赖属性 / 状态；+ 其文件的结构性上下文（类属性、生命周期、协议一致性）。**关键方法的完整方法代码不在此重贴**——它在下方「完整调用栈」项的调用树树根处（唯一出现）；相关 helper 方法只在此按名 + 签名列出，完整代码在「完整调用栈」项，不重贴。
+- **完整调用栈——父 + 子 + 子调用栈合并（本项即完整代码调用栈；每个方法完整代码内联，仅一次）**——本输出项本身就是完整的代码调用栈信息：从关键方法可达的每个方法（关键方法作为树根 + 父侧从关键方法往上每条入口路径的完整调用链上所有调用方方法——每个 ancestor 追到入口，不截断，每路径独立 + 每个子被调用方经每个分支追到每叶子状态变更根点）的**完整方法代码（逐字，每行）都内联在本项内**，按 role（关键方法 / 父 / 子 / 子子）+ 端到端链位置组织成一棵调用树，每个节点内联其方法完整代码 + 调用逻辑 / 触发条件 / 传入参数。**父侧每个调用方方法的完整代码同样内联在其树节点（与子节点同标准）——不得只给调用行、签名或 file:line。****同一方法在树中多处出现时仅贴一次**（如一个既是子被调用方又是叶子状态变更的闭包）——一处内联完整代码、其他节点交叉引用该处；但代码本身必须在本调用栈项内可得，**不得只留引用、把代码放到别处**（如文件上下文）。状态变更根点（属性写 / 持久化 / 通知 / UI 刷新 / 任务启动）+ 黑盒边界内联标。追踪仍遵循能力 2 / 3 / 4；仅呈现合并。
+- **逐帧记录**（两个栈的每一帧）——所用工具（Grep / LSP `findReferences` / `incomingCalls` / `outgoingCalls`）、调用点 `file:line`、调用下一帧的精确行。
+- **完整性闸门结果**——Self / 父栈 / 子栈自检（见完整性闸门）。
+- **黑盒边界**——按「停止追踪边界」节，在哪里停下及为什么。
+- **上下文知识索引更新**——`$HOME/WorkSpace/<project-hash>/context.md` 路径。
 
-## Log-to-code matching (byte-exact, no guessing) — Type 1 input only (log content)
-**This section applies ONLY when the input is Type 1 (key log / error content).** When the input is Type 2 (an accurate method name), **skip this entire section** — the key method is already given; go directly to The Four Capabilities.
+**不省略（铁律）：** 关键方法的完整代码 + 每个调用栈帧的完整方法代码必须出现在输出里——**不是只 `file:line`、不是只调用行、不是总结**。每个相关方法体的每一行都必须逐字输出。**每个方法的代码仅出现一次**——每个方法的完整代码内联在「完整调用栈」项的调用树里（唯一出现处，关键方法在树根）；「关键方法分析 + 结构性文件上下文」项只放分析 + 结构性上下文（类属性 / 生命周期 / 协议），不重贴方法完整代码。同一方法在调用树多处出现时，一处内联完整代码、其他节点交叉引用该处。若某帧代码无法读取（按「停止追踪边界」节属黑盒，或缺失），显式标记该缺口并说明对结论的影响——绝不静默丢弃，绝不用猜测填补。
 
-When the input is log content, the key method is located **from the key log / error text**, not handed in. The skill performs this matching itself:
+## 日志到代码匹配（字节精确，不猜测）— 仅 Type 1 输入（日志内容）
+**本节仅当输入为 Type 1（关键日志 / 错误内容）时适用。** 输入为 Type 2（准确方法名）时，**跳过整节**——关键方法已给出；直接去四大能力。
 
-1. Take the key log lines / error strings from the Input verbatim.
-2. `grep` / `rg` ALL of `$PWD` for the log text (all of `$PWD` recursively, regardless of directory structure — not a narrow 'project directory' or single-module subset) — the literal string passed to the `log(...)` / `print(...)` / `NSLog` / `os_log` / `Logger` / project-logger call that emits it.
-3. The call site that emits the matched log = the entry point; its enclosing method = the key method for the Four Capabilities.
+输入为日志内容时，关键方法**从关键日志 / 错误文本定位**，不是外部传入。本 skill 自己做这个匹配：
 
-**Byte-exact verification (铁律, no guessing):**
-- Every byte of the matched log string in the code must correspond to the problem log — the code's emitted text and the problem log must **completely coincide**, not "close enough".
-- If the log text carries runtime values (timestamps, IDs, payloads, formatted args), match only the **static template portions** (format strings, tags, fixed prefixes); confirm the runtime portions are produced by the matched call site's format args — do not invent a match for parts you cannot verify.
-- A log string that cannot be located in the codebase, or whose located call site does not byte-exactly account for the problem log, is an **unresolved gap** — mark it explicitly and state its impact. **Never guess a method, never infer a call site from similarity, never skip the byte-exact check.** No verified match → no key method → no root-cause conclusion.
+1. 从输入逐字取关键日志行 / 错误串。
+2. `grep` / `rg` 全部 `$PWD` 找该日志文本（整个 `$PWD` 递归，不管目录结构——不是窄「项目目录」或单模块子集）——即传给发射它的 `log(...)` / `print(...)` / `NSLog` / `os_log` / `Logger` / 项目 logger 调用的字面串。
+3. 发射匹配日志的调用点 = 入口；其 enclosing method = 四大能力的关键方法。
 
-## When to Use
-- Key log lines / error messages are in hand and need log-to-code matching + full context analysis (Type 1)
-- An accurate method name / `file:line` is already known (e.g. crash with a symbolicated frame) and needs full call-stack analysis (Type 2)
-- Before proposing or applying any fix
-- When you need to record analyzed code structure into a shared knowledge index for future analyses
+**字节精确校验（铁律，不猜测）：**
+- 代码里匹配到的日志串的每个字节都必须对应问题日志——代码发射的文本与问题日志必须**完全一致**，不是「差不多」。
+- 若日志文本带运行时值（时间戳、ID、payload、格式化参数），只匹配**静态模板部分**（格式串、tag、固定前缀）；确认运行时部分由匹配调用点的格式参数产生——不要为你无法核实的部分编造匹配。
+- 无法在代码库定位的日志串，或其定位调用点不能字节精确地解释问题日志，是**未解缺口**——显式标记并说明其影响。**绝不靠猜测定方法，绝不靠相似推断调用点，绝不跳过字节精确校验。** 无经验证匹配 → 无关键方法 → 无根因结论。
 
-## When NOT to Use
-- No key log/error text AND no method name in hand (obtain one of them first, then use this skill)
-- Pure config/typo fix where the offending line is obvious and self-contained
+## 何时使用
+- 手头有关键日志行 / 错误信息，需要 log→code 匹配 + 完整上下文分析（Type 1）
+- 已知准确方法名 / `file:line`（如带符号化帧的崩溃），需要完整调用栈分析（Type 2）
+- 在提出或应用任何修复前
+- 需要把已分析代码结构记录进共享知识索引供后续分析时
 
-## Stop-tracing boundary
-**Stop tracing at system methods, binary libraries, or any third-party code whose source cannot be read.** Mark these as "black box" and infer behavior from observable evidence (logs / docs / runtime behavior). Do not speculate about internal implementation.
+## 何时不使用
+- 手头既无关键日志 / 错误文本，也无方法名（先获取其一，再用本 skill）
+- 纯配置 / 拼写修复，且冒犯行显而易见、自包含
 
-Concretely stop when the next frame is:
-- A platform system-framework method (e.g. on iOS: UIKit / Foundation / CoreMedia / AVFoundation / Photos / …; on Android: `android.*` framework; etc.)
-- A precompiled binary library / closed-source SDK (e.g. iOS Pods without source, `.framework` / `.a` binaries; Android `.aar` / third-party modules; binary packages on other platforms)
-- Any code not present in the current working directory's source tree
+## 停止追踪边界
+**在系统方法、二进制库、或任何源码不可读的第三方代码处停止追踪。** 把这些标记为「黑盒」，从可观察证据（日志 / 文档 / 运行行为）推断行为。不臆测内部实现。
 
-Do NOT stop at:
-- First-party source anywhere in the working directory (read it — do not stop at nested first-party code, regardless of where it lives in the tree)
-- Open-source dependencies whose source is checked out in the working directory (read the source)
+具体在下一帧是以下情况时停：
+- 平台系统框架方法（如 iOS：UIKit / Foundation / CoreMedia / AVFoundation / Photos / …；Android：`android.*` 框架；等）
+- 预编译二进制库 / 闭源 SDK（如 iOS 无源码 Pods、`.framework` / `.a` 二进制；Android `.aar` / 第三方模块；其他平台的二进制包）
+- 任何不在当前工作目录源码树里的代码
 
-## Real-time read & independent analysis (实时读取 / 独立分析铁律)
-**All code analysis is based ONLY on real-time reads of ALL code under the current working directory (`$PWD`) — the entire `$PWD` tree recursively, regardless of directory structure, naming, or layout.** The search (`grep`/`rg` for log strings, LSP `findReferences`/`incomingCalls`/`outgoingCalls` for callers/callees) spans the whole `$PWD` tree — **do NOT narrow it to a 'project directory' or a single module.** Every method body, caller, callee, and state-change point must be read fresh from disk (`Read` / `grep` / LSP) at analysis time — not from memory, not from a summary, not from a stale earlier read.
+不要在以下情况停：
+- 工作目录任意处的一等源码（读它——不要在嵌套一等代码处停，不管它在树中何处）
+- 源码已检出到工作目录的开源依赖（读源码）
 
-**No external context (铁律):** the code-knowledge source is `$PWD`'s files and nothing else. Do NOT use as a code-knowledge source:
-- session history / memory of previous analyses;
-- other issues' conclusions, call chains, or fix directions;
-- caller-supplied assumptions about what the code "should" do;
-- the `context.md` index entries **as conclusions** — the index is a locator ("which file/method does what"), not the answer; a root cause / call chain / fix must still be derived independently from the real-time code read of the current issue.
+## 实时读取与独立分析（实时读取 / 独立分析铁律）
+**所有代码分析只基于对当前工作目录（`$PWD`）下所有代码的实时读取——整个 `$PWD` 树递归，不管目录结构、命名或布局。** 搜索（`grep` / `rg` 找日志串，LSP `findReferences` / `incomingCalls` / `outgoingCalls` 找调用方 / 被调用方）覆盖整个 `$PWD` 树——**不要窄到「项目目录」或单模块。** 每个方法体、调用方、被调用方、状态变更点都必须在分析时从盘上新鲜读取（`Read` / `grep` / LSP）——不靠记忆、不靠总结、不靠陈旧的早先读取。
 
-If a frame cannot be read from `$PWD` (per the [Stop-tracing boundary](#stop-tracing-boundary)) → mark it black-box; never substitute memory or external context for the missing read.
+**不参考外部上下文（铁律）：** 代码知识来源是 `$PWD` 的文件，别无其他。不要把以下作为代码知识来源：
+- session 历史 / 既往分析记忆；
+- 其他问题的结论、调用链或修复方向；
+- caller 对代码「应该」做什么的假设；
+- `context.md` 索引条目**当作结论**——索引是定位器（「哪个文件 / 方法做什么」），不是答案；根因 / 调用链 / 修复仍须从当前问题的实时代码读取独立推导。
 
-## The Four Capabilities
+若某帧无法从 `$PWD` 读取（按「停止追踪边界」节）→ 标记黑盒；绝不以记忆或外部上下文替代缺失的读取。
 
-### 1. Read the key method's full body (自身上下文)
-Given the key method (located by Log-to-code matching for Type 1 input, OR given directly as a method name for Type 2 input), read its **entire enclosing method (complete code — every line, verbatim)**, not just the matched call site / named entry. Plus the relevant parts of its file: class properties, lifecycle methods, related private/helper methods, protocol conformance.
+## 四大能力
 
-Confirm before moving on:
-- Method inputs / return / side effects
-- Pre / post conditions
-- Which properties or state it depends on, which state affects it
-- If it's an extension/override — read the parent class / protocol declaration too
+### 1. 读关键方法完整方法体（自身上下文）
+给定关键方法（Type 1 输入靠日志到代码匹配定位，或 Type 2 输入直接给方法名），读其**整个 enclosing method（完整代码——每行，逐字）**，不只是匹配的调用点 / 命名入口。外加其文件相关部分：类属性、生命周期方法、相关私有 / helper 方法、协议一致性。
 
-### 2. Parent call-stack (所有调用方 → entry)
-Trace who calls the method, and who calls that, up to the entry point (VC lifecycle / event callback / BLE callback / app launch). Use Grep / LSP `findReferences` + `incomingCalls`.
+继续前确认：
+- 方法输入 / 返回 / 副作用
+- 前 / 后置条件
+- 它依赖哪些属性或状态，哪些状态影响它
+- 若是 extension / override——也读父类 / 协议声明
 
-Rules:
-- **Read each caller's context**, not just `file:line` — the calling logic, trigger condition, passed arguments, and who calls *that* method.
-- **Cover every entry path**: if the method is called from multiple places, trace each path independently to entry.
+### 2. 父调用栈（所有调用方 → 入口）
+追谁调用该方法，谁又调用那个，一直到入口（VC 生命周期 / 事件回调 / BLE 回调 / app 启动）。用 Grep / LSP `findReferences` + `incomingCalls`。
 
-### 3. Child call-stack (方法内所有被调用方 → 状态变更根点)
-Trace every callee inside the method (sub-method / function / closure / property setter / notification post), down to where state actually changes (property write / persistence / notification / UI refresh / task start). Use LSP `outgoingCalls` + **read each callee's full implementation**, not just its signature.
+规则：
+- **读每个调用方的上下文**，不只是 `file:line`——调用逻辑、触发条件、传入参数，以及谁调用*那个*方法。
+- **覆盖每条入口路径**：若方法被多处调用，每条路径独立追到入口。
+- **不跳帧（与子栈同一纪律）**：任何未知 caller 帧 → 读它。只在「停止追踪边界」节停下——标记「黑盒」，从可观察行为 / 文档 / 日志推断。**绝不跳过一等源码 caller，绝不把黑盒的内部实现当作已知。** 此不跳帧 / 黑盒纪律对父栈与子栈完全一致——不能因为该规则在能力 3 写得最显式就对父栈放松；它管双向。
 
-Rules:
-- **Cover every branch**: if the method has multiple state-change points, trace each independently to the root.
-- **No skipped frames**: any unknown frame → read it. Stop only at the [Stop-tracing boundary](#stop-tracing-boundary) — mark as "black box", infer from observable behavior / docs / logs. **Never skip a first-party frame, never assume a black-box's internal implementation as known.**
+### 3. 子调用栈（方法内所有被调用方 → 状态变更根点）
+追方法内每个被调用方（子方法 / 函数 / 闭包 / 属性 setter / 通知 post），一直到状态真正变更处（属性写 / 持久化 / 通知 / UI 刷新 / 任务启动）。用 LSP `outgoingCalls` + **读每个被调用方的完整实现**，不只是签名。
 
-### 4. Full sub-call-stack of each child callee
-For each child method discovered in capability 3, repeat: read its full body + trace *its* callees down to state-change root. The stack must be complete end-to-end from the key method to every leaf state-change.
+规则：
+- **覆盖每个分支**：若方法有多个状态变更点，每个独立追到根。
+- **不跳帧**：任何未知帧 → 读它。只在「停止追踪边界」节停下——标记「黑盒」，从可观察行为 / 文档 / 日志推断。**绝不跳过一等源码帧，绝不把黑盒的内部实现当作已知。**
 
-## Completeness Gate (mandatory before any conclusion)
-All three must be satisfied. Otherwise keep gathering — **no root-cause hypothesis, no Edit, no branch creation** until gate passes:
-- [ ] **Self**: target method full body + file context read; inputs/side-effects/dependencies clear.
-- [ ] **Parent stack**: every call path traced to entry; each frame's caller context read (not just file:line).
-- [ ] **Child stack**: every callee implementation read; every path traced to a state-change root (or marked black-box).
+### 4. 每个子被调用方的完整子调用栈
+对能力 3 发现的每个子方法，重复：读其完整方法体 + 追*它的*被调用方到状态变更根点。栈必须从关键方法端到端完整到每个叶子状态变更。
 
-If something can't be obtained (closed-source SDK / binary library / system method per the [Stop-tracing boundary](#stop-tracing-boundary), or missing logs): mark the gap explicitly and state its impact on the conclusion. **Never fill gaps with speculation.**
+## 完整性闸门（任何结论前强制）
+三项须全部满足。否则继续采集——**闸门通过前不下根因假设、不 Edit、不建分支**：
+- [ ] **Self**：目标方法完整方法体 + 文件上下文已读；输入 / 副作用 / 依赖清楚。
+- [ ] **父栈**：每条调用路径追到入口；每帧的调用方上下文已读（不只是 file:line）。
+- [ ] **子栈**：每个被调用方实现已读；每条路径追到状态变更根点（或标黑盒）。
 
-## Record the Analysis Process
-For every frame in both stacks, record verifiable detail — not just a final stack list:
-- Tool used (Grep / LSP `findReferences` / `incomingCalls` / `outgoingCalls`)
-- Call site `file:line`
-- The exact line that invokes the next frame
+若有无法获取的（按「停止追踪边界」节属闭源 SDK / 二进制库 / 系统方法，或日志缺失）：显式标记缺口并说明对结论的影响。**绝不用猜测填缺口。**
 
-A reader must be able to follow how each frame was found.
+## 记录分析过程
+对两个栈的每一帧，记录可核实的细节——不只是最终栈列表：
+- 所用工具（Grep / LSP `findReferences` / `incomingCalls` / `outgoingCalls`）
+- 调用点 `file:line`
+- 调用下一帧的精确行
 
-## Context Knowledge Index (`$HOME/WorkSpace/<project-hash>/context.md`)
+读者须能跟着看出每帧是怎么找到的。
 
-After analysis, update the shared index at `$HOME/WorkSpace/<project-hash>/context.md` — **outside the git repo**, keyed by the current project so it is shared across worktrees and never committed. This ONE file accumulates structural code knowledge across ALL analyses — it is NOT per-issue.
+## 上下文知识索引（`$HOME/WorkSpace/<project-hash>/context.md`）
 
-### Resolving `<project-hash>`
-`<project-hash>` is the **MD5 hex digest of the current working directory's absolute path**. Compute it once at the start of the index-update step and reuse it:
+分析后，更新 `$HOME/WorkSpace/<project-hash>/context.md` 处的共享索引——**git 仓库之外**，按当前项目作 key，使其跨 worktree 共享、永不被 commit。这一个文件跨所有分析累积结构性代码知识——它不是 per-issue 的。
+
+### 解析 `<project-hash>`
+`<project-hash>` 是**当前工作目录绝对路径的 MD5 hex 摘要**。在索引更新步骤开头算一次并复用：
 
 ```bash
 # macOS
@@ -138,21 +139,21 @@ echo -n "$PWD" | md5
 echo -n "$PWD" | md5sum | awk '{print $1}'
 ```
 
-The full 32-char hex digest is the folder name — do not truncate it (avoids collisions across project paths).
+完整 32 字符 hex 摘要是文件夹名——不要截断（避免跨项目路径碰撞）。
 
-### What to record
-Structural code knowledge only (module / file path + purpose / method name + owning file + purpose). **Never** record root causes / logs / fix diffs / call-stack narratives / issue keys here — those belong in the analysis report.
+### 记录什么
+仅结构性代码知识（模块 / 文件路径 + 职责 / 方法名 + 所属文件 + 职责）。**绝不**在此记录根因 / 日志 / 修复 diff / 调用栈叙述 / issue key——那些属于分析报告。
 
-**Scope: current working directory only.** Record only files/methods that live inside the current working directory's source tree. Every `<path>` and `<file:line>` written into the index MUST resolve under `$PWD`. Do NOT record references to other projects, repositories, sibling directories, or cross-platform/foreign-tree counterparts. When analysis spans multiple projects (e.g., cross-platform porting, comparing Android vs iOS), each project's `context.md` holds ONLY that project's own code; foreign-project paths/names belong in the analysis report, never in the index.
+**范围：仅当前工作目录。** 只记录位于当前工作目录源码树内的文件 / 方法。写入索引的每个 `<path>` 和 `<file:line>` 都必须能在 `$PWD` 下解析。不要记录对其他项目、仓库、兄弟目录、或跨平台 / 外部树对应物的引用。当分析跨多项目（如跨平台移植、对比 Android vs iOS），每个项目的 `context.md` 只含该项目自己的代码；外部项目路径 / 名字属于分析报告，不在索引里。
 
-### Strict deduplication — four dimensions
-Before writing, read existing entries and check each dimension. Only append genuinely new items; never add duplicates:
-- **Module**: module name exists → don't create a duplicate module section; merge new files/methods into the existing section.
-- **File path**: file path exists → don't add a duplicate file row (may update purpose if more accurate, but no duplicate row).
-- **Method name + owning file**: same `method name` + `owning file` (file:line) exists → don't add a duplicate method row.
-- **Method purpose**: purpose description semantically duplicates an existing entry (same method, same purpose, different wording only) → don't add; only update the existing row if the purpose is genuinely new/more accurate.
+### 严格去重——四个维度
+写入前，读已有条目并逐维检查。只追加真正新的项；不加重复：
+- **模块**：模块名已存在 → 不建重复模块段；把新文件 / 方法合并进已有段。
+- **文件路径**：文件路径已存在 → 不加重复文件行（用途更准时可更新，但不加重复行）。
+- **方法名 + 所属文件**：相同 `方法名` + `所属文件`（file:line）已存在 → 不加重复方法行。
+- **方法职责**：职责描述与已有条目语义重复（同方法、同职责、仅措辞不同）→ 不加；仅当职责确实更新 / 更准时更新已有行。
 
-### Structure (organized by module, shared across all analyses)
+### 结构（按模块组织，所有分析共享）
 ```markdown
 # Context 知识库（所有分析共享）
 
@@ -167,37 +168,38 @@ Before writing, read existing entries and check each dimension. Only append genu
 | <method> | <file:line> | <一句话职责> |
 ```
 
-### Rules
-- `mkdir -p "$HOME/WorkSpace/<project-hash>"` (compute `<project-hash>` per the section above).
-- Deduplicate across all four dimensions before appending.
-- Only structural code knowledge — no root cause / logs / fix diff / call-stack narrative / issue key.
-- **Current-working-directory scope only** — every recorded file path / method owner must resolve under `$PWD`. No other-project / other-repo / sibling-directory / cross-platform-counterpart references; those go in the analysis report, not the index.
-- The index lives outside the project repo; it is never `git add`-ed / committed / pushed.
+### 规则
+- `mkdir -p "$HOME/WorkSpace/<project-hash>"`（按上面一节算 `<project-hash>`）。
+- 追加前跨四个维度去重。
+- 仅结构性代码知识——无根因 / 日志 / 修复 diff / 调用栈叙述 / issue key。
+- **仅当前工作目录范围**——每个记录的文件路径 / 方法所属都必须能在 `$PWD` 下解析。无其他项目 / 其他仓库 / 兄弟目录 / 跨平台对应物引用；那些进分析报告，不进索引。
+- 索引在项目仓库之外；它永不被 `git add` / commit / push。
 
-## How the index is used in future analyses
-The index is a **file/method capability index, consulted on demand by relevance**:
-- If a future analysis touches a module/method that has index entries → may reference the index to locate code faster.
-- If no relevance → don't force-associate, don't quote its description as a conclusion.
-- The index is "which file/method does what" — not the answer to any problem. Root cause / call chain / fix must still be derived independently from the current issue's evidence + code logic.
+## 索引在未来分析中如何使用
+索引是**文件 / 方法能力索引，按相关性按需查阅**：
+- 若未来分析触及一个有索引条目的模块 / 方法 → 可参考索引更快定位代码。
+- 若无相关性 → 不强行关联，不把其描述当结论引用。
+- 索引是「哪个文件 / 方法做什么」——不是任何问题的答案。根因 / 调用链 / 修复仍须从当前问题的证据 + 代码逻辑独立推导。
 
-## Quick Reference
+## 快速参考
 
-| Capability | Tool | Depth |
+| 能力 | 工具 | 深度 |
 |---|---|---|
-| Self context | Read | full method + file context |
-| Parent stack | Grep / LSP `findReferences` + `incomingCalls` | every path → entry, read each caller |
-| Child stack | LSP `outgoingCalls` + Read | every callee → state-change root |
-| Sub-call-stack | repeat child-stack for each callee | end-to-end to every leaf |
-| Index update | Read + Edit `$HOME/WorkSpace/<project-hash>/context.md` | dedup 4 dimensions |
+| 自身边上下文 | Read | 完整方法 + 文件上下文 |
+| 父栈 | Grep / LSP `findReferences` + `incomingCalls` | 每条路径 → 入口，读每个调用方 |
+| 子栈 | LSP `outgoingCalls` + Read | 每个被调用方 → 状态变更根点 |
+| 子调用栈 | 对每个被调用方重复子栈 | 端到端到每个叶子 |
+| 索引更新 | Read + Edit `$HOME/WorkSpace/<project-hash>/context.md` | 四维度去重 |
 
-## Common Mistakes
-- Reading only the matched call site, not the full method → misses real cause in another branch of the method
-- Recording `file:line` without reading the caller's context → can't verify the call actually triggers the problem path
-- Stopping at the first state-change point → misses other branches that are the real cause
-- Skipping SDK/closed-source calls without marking black-box → hides the actual boundary
-- Adding duplicate index entries (same module/file/method/purpose) → bloats the index
-- Recording root cause / logs / fix in `context.md` → pollutes the structural index with per-issue data
-- Recording other-project / cross-platform / sibling-directory paths in `context.md` (e.g., writing Android file paths into an iOS project's index during a port) → pollutes a per-project index with foreign-tree content; record only `$PWD` files here, put foreign references in the analysis report
-- Relying on session history / other issues / caller assumptions / `context.md`-as-conclusion instead of real-time reading `$PWD` code → analysis built on non-evidence; read the code fresh from disk each analysis.
-- Treating the `context.md` index as the answer → it is a locator; root cause / call chain / fix must be re-derived from the real-time code read, not quoted from the index.
-- Narrowing the search to a 'project directory' or single-module subset instead of ALL code under `$PWD` recursively (regardless of directory structure) → misses callers, callees, or log-emitters elsewhere in the tree.
+## 常见错误
+- 只读匹配的调用点而非完整方法 → 漏掉方法另一分支里的真因
+- 记 `file:line` 而不读调用方上下文 → 无法核实调用确实触发问题路径
+- 停在第一个状态变更点 → 漏掉其他才是真因的分支
+- 跳过 SDK / 闭源调用而不标黑盒 → 隐藏真实边界
+- 加重复索引条目（同模块 / 文件 / 方法 / 职责） → 膨胀索引
+- 在 `context.md` 记根因 / 日志 / 修复 → 用 per-issue 数据污染结构性索引
+- 在 `context.md` 记其他项目 / 跨平台 / 兄弟目录路径（如移植时把 Android 文件路径写进 iOS 项目索引） → 用外部树内容污染 per-project 索引；此处只记 `$PWD` 文件，外部引用进分析报告
+- 靠 session 历史 / 其他问题 / caller 假设 / 把 `context.md` 当结论，而非实时读 `$PWD` 代码 → 分析建立在非证据上；每次分析从盘上新鲜读代码。
+- 把 `context.md` 索引当答案 → 它是定位器；根因 / 调用链 / 修复必须从实时代码读取重新推导，不从索引引用。
+- 把搜索窄到「项目目录」或单模块子集，而非递归读 `$PWD` 下所有代码（不管目录结构） → 漏掉树中别处的调用方、被调用方或日志发射点。
+- 把一个方法的完整代码在多个 role 标签下重贴（如一个既是子被调用方又是叶子状态变更的闭包，或一个既在文件上下文又在栈帧的方法），而非贴一次并交叉引用 → 膨胀输出、模糊唯一的端到端链。

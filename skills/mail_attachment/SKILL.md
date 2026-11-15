@@ -27,6 +27,8 @@ Search Xiaomi OWA (`mail.xiaomi.com`) by keyword, open the matching emails, extr
 - `target_filter` *(optional)*: substring to pick the right email among matches (e.g. a client/job name substring).
 - `link_filter` *(optional)*: substring to select which links to download (e.g. `dSYM`, `.zip`).
 
+**缺必填 → STOP**:缺 `keyword` → STOP 报 caller（无搜索关键词无法搜邮件/下附件）；其余 4 项可选、有默认，不 STOP。
+
 ## Step 0 — Prereqs (mandatory)
 1. **Safari logged into the mail host** (CAS SSO complete). If a navigation yields a CAS login page, tell the user to open the mail URL in Safari and complete login first.
 2. **`AllowJavaScriptFromAppleEvents` must be ON** (off by default). This is a persistent Safari pref — **本 skill 自己 `defaults write` 开启**（auto mode 由 `~/.claude/settings.json` permission `Bash(defaults write/delete com.apple.Safari AllowJavaScriptFromAppleEvents:*)` 放行，无需请 caller）：

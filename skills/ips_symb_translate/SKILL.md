@@ -24,6 +24,8 @@ description: Use when symbolicate an iOS .ips crash log against a local dSYM —
 | dsym_dir | 是 | dSYM 文件或目录（工具按 UUID 匹配） |
 | output_path | 否 | 符号化后 .ips 输出路径，默认 stdout |
 
+**缺必填 → STOP**：缺 `ips_path` 或 `dsym_dir` → STOP 报 caller（无 .ips 或无 dSYM 无法符号化）；无 dSYM 时先经 `mail_attachment` skill 从 CI 邮件取，不得用错配/缺失 dSYM 强行符号化（静默失败/伪栈）。
+
 **工具路径**：`/Applications/Xcode.app/Contents/SharedFrameworks/CoreSymbolicationDT.framework/Resources/CrashSymbolicator.py`（`Resources` 是 symlink → `Versions/Current/Resources`，省 `Versions/A/` 也可）
 
 ## Implementation

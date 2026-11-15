@@ -19,6 +19,8 @@ description: Use when needing to decrypt Xiaomi wear/phone encrypted feedback lo
 - 还没下载日志 → 先 `ufi-miwear-analytic` agent 下载
 - 要分析日志内容 → 交给 `log-code-analytic` / `ufi-analytic`
 
+**缺必填 → STOP**：传入目录不含 `encrypt_*` 文件、或目录为空/不存在 → STOP 报 caller（无加密源可解密）；不得对非 `encrypt_` 前缀文件强行解密或臆造 key。
+
 ## 前置（mandatory；缺则停步报 caller）
 
 1. **Safari 已登录 `feedback.pt.xiaomi.com`**（CAS SSO 完成）——取 key 的 POST 是同源 + `credentials:'include'`，需登录态 cookie。

@@ -18,6 +18,8 @@ Read a Jira ticket's full information and download all its attachments (logs, zi
 
 **Per-issue download directory (`<ISSUE_DIR>`)** — provided by the caller (e.g. the `jira-fix-single` agent) as the location to download + extract all attachments for this issue. The skill **receives** this directory and uses it for every download / extract / verify step below; it does **not** pick its own location when a caller path is given. **If no download directory is received** (standalone invocation with no caller path — e.g. a direct "下载 Jira 附件" trigger not coming from an agent), the skill defaults `<ISSUE_DIR>` to `~/Downloads/jira-bugfix-flow/<ISSUE_KEY>/` — **与 `jira-fix-single` agent 的附件存储目录完全一致**（agent 生成并传入的也是 `~/Downloads/jira-bugfix-flow/<ISSUE_KEY>/`），确保「agent 存、skill 取」永远落在同一目录，不脱节。one per-issue `<ISSUE_KEY>` subdir (never flat, to honor the one-dir-per-issue rule in 3.1).
 
+**缺必填 → STOP**：`<ISSUE_DIR>` 缺失时回退默认（不 STOP）；但 **issue key/URL 缺失 → STOP 报 caller**——无 issue key 无法读单/下载附件，不得臆造 key。
+
 ## Step 0 — Enable AllowJavaScriptFromAppleEvents（首要任务, 第一步）
 **进入本 skill 第一件事**（在 Step 1 读单/选 MCP server 之前）：自己开启 Safari 的 Allow JavaScript from Apple Events——不请 caller、不等 Step 4 fallback 才发现 pref 关着。
 

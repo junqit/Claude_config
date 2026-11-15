@@ -1,124 +1,143 @@
 ---
 name: log_analytic
-description: Use when a decrypted log directory and a problem timepoint (date+time, to the minute) are in hand and the complete verbatim log context at that timepoint is needed before code analysis. Triggered by '按时间点定位日志' / '提取问题时间点日志上下文' / 'log_analytic' / having logs + a timepoint and needing the full raw context (no truncation/summary/fabrication).
+description: 当手头已有解密后的日志目录与问题时间点（日期+时间，精确到分钟），且在代码分析前需要该时间点完整逐字日志上下文时使用。触发词：「按时间点定位日志」/「提取问题时间点日志上下文」/「log_analytic」/ 已有日志+时间点且需要完整原始上下文（不截断/不总结/不伪造）。
 ---
 
-# Log Analytic
+# 日志分析（Log Analytic）
 
-## Overview
-A disciplined method for locating the **complete verbatim log context at a problem timepoint**. Core principles: (1) **the problem timepoint is the sole anchor for log location — without it no log interval can be located**; (2) **the output is every covering log line, raw and unmodified — no deletion, no summary, no fabrication**; (3) **read the given log directory carefully and thoroughly — all output log content comes ONLY from logs within that directory; no external context (session history, other issues, other log directories, caller assumptions, or guesses in the problem description) is used as a log source.** Log analysis only (no code analysis, no symbolication).
+## 概述
+一种定位**问题时间点完整逐字日志上下文**的纪律化方法。核心原则：(1) **问题时间点是日志定位的唯一锚点——没有它就无法定位任何日志区间**；(2) **输出是每一行覆盖该时间点的日志，原始不改——不删除、不总结、不伪造**；(3) **认真仔细读取给定日志目录——所有输出日志内容只取自该目录内的日志；不参考任何外部上下文（session 历史、其他问题、其他日志目录、caller 假设、问题描述里的猜测）作为日志来源。** 仅做日志分析（不做代码分析、不做符号化）。
 
-## Input
-The skill **receives three parameters**:
+## 输入
+本 skill **接收三个参数**：
 
-| Parameter | Required | Default | Description |
+| 参数 | 必填 | 默认 | 说明 |
 |---|---|---|---|
-| 日志目录 (log directory) | yes | — | Directory of already-downloaded / already-decrypted logs. The skill only reads; it does not download or decrypt. |
-| 问题描述 (problem description) | yes | — | One-line symptom (any type: crash / logic / protocol / UI / sync / connection / network / perf…). Guides what counts as "problem context". |
-| 问题时间点 (problem timepoint) | yes | — | The time the problem occurred (date + time, to the minute; e.g. "09-05 21:13" or "2026-09-05 21:13:00"). The **sole anchor** for log location. |
+| 日志目录 (log directory) | 是 | — | 已下载/已解密的日志目录。本 skill 只读，不下载、不解密。 |
+| 问题描述 (problem description) | 是 | — | 一行症状（任意类型：崩溃/逻辑/协议/UI/同步/连接/网络/性能…）。用于判定「什么算问题上下文」。 |
+| 问题时间点 (problem timepoint) | 是 | — | 问题发生的时间（日期+时间，精确到分钟；如 "09-05 21:13" 或 "2026-09-05 21:13:00"）。**日志定位的唯一锚点**。 |
 
-**Missing-parameter handling**: any of the three missing → STOP and report which and why (the timepoint is the log-location anchor; without it no log interval can be located). Log directory missing/empty → STOP. Problem timepoint given as date only (no time) → ask for the time; fully missing → STOP.
+**缺参处理**：三参任一缺失 → STOP 并报告缺哪个、为什么（时间点是日志定位锚点，缺它无法定位任何日志区间）。日志目录缺失/为空 → STOP。问题时间点只给日期无时间 → 追问时间；完全缺失 → STOP。
 
-**版本号不是输入参数**——本 skill 只接收上述 3 个参数，**不接收任何版本号作为输入**；问题时间点的 APP 版本号是 2.2 从日志中提取的**输出字段**（见 Output），由日志本身记录，不由 caller 传入。
+**版本号不是输入参数**——本 skill 只接收上述 3 个参数，**不接收任何版本号作为输入**；问题时间点的 APP 版本号是 2.2 从日志中提取的**输出字段**（见输出），由日志本身记录，不由 caller 传入。
 
-## Output
-The skill's output is **the complete log context at the problem timepoint — verbatim, with no omissions.** Every covering log line (problem-before setup + problem-moment + problem-after ripple) must be produced as the raw line exactly as it appears in the log file (timestamp / tag / payload intact); nothing may be deleted, summarized, rewritten, or fabricated.
+## 输出
+本 skill 的输出是**问题时间点的完整日志上下文——逐字、无遗漏。** 每一行覆盖该时间点的日志（问题前铺垫 + 问题时刻 + 问题后涟漪）都必须按日志文件中的原样输出（时间戳 / tag / payload 完整保留）；不得删除、总结、改写或伪造。
 
-Concretely the output comprises:
-- **Problem timepoint** (the confirmed anchor) + **problem description** (one line).
-- **Log app version — 必填(问题时间点正确版本号; 输出字段, 不是输入参数)** — the version marker of the app session covering the problem timepoint, **extracted verbatim from the covering file (an output field in the conclusion, NOT an input parameter — the skill takes no version as input)**; **must always be output** (explicit value X as "日志应用版本 = X", or "日志未记录应用版本" gap — the field is mandatory even when the marker is absent).
-- **Log device type (设备类型信息: 产品ID / 产品模型) — 必填(输出字段)** — the device's product ID / product model of the app session covering the problem timepoint, **extracted verbatim from the covering file (an output field, NOT an input parameter)**; **must always be output** (explicit value as "日志设备类型 = <产品ID/产品模型>"（问题时间点上下文所记录的设备类型）, or "日志未记录设备类型,无法确认" gap — the field is mandatory even when the marker is absent).
-- **Covering log file(s)** — path + time interval; the timepoint file primary, neighbor files as context.
-- **Complete problem-context raw logs** — every relevant log line around the timepoint (default ±30min window, adjusted by problem nature), each line verbatim (含时间戳,一字不改粘贴; not truncated / summarized / rewritten).
-- **Key log evidence** — error codes / exceptions / state-machine transitions / timeouts / failures / state changes, each as raw line + filename. Error strings kept verbatim; their literal meaning is NOT interpreted here (that is a code-analysis concern).
-- **Crash/exception signature** — if the log or description indicates a crash (`.ips`/`.crash`/`Crashed`/`Exception Type:`/`Thread N Crashed:`/native crash signature, or 闪退/崩溃/crash/EXC_/SIGSEGV/SIGABRT/SIGKILL/ANR/Watchdog in the description), flag it. The skill does NOT symbolicate; mark "符号化主证据缺失" and note that only the crash thread's surrounding ordinary-log context is included — symbolication is out of scope.
+具体输出包含：
+- **问题时间点**（确认后的锚点）+ **问题描述**（一行）。
+- **日志应用版本 — 必填（问题时间点正确版本号；输出字段，不是输入参数）**——覆盖该问题时间点的 app session 的版本标记，**从覆盖文件逐字提取（是结论里的输出字段，不是输入参数——本 skill 不接收任何版本号作为输入）**；**必须始终输出**（显式值 X 记为「日志应用版本 = X」，或「日志未记录应用版本」缺口——该字段即使标记缺失也是必填）。
+- **日志设备类型（设备类型信息：产品ID / 产品模型）— 必填（输出字段）**——覆盖该问题时间点的 app session 的设备产品ID / 产品模型，**从覆盖文件逐字提取（输出字段，不是输入参数）**；**必须始终输出**（显式值记为「日志设备类型 = <产品ID/产品模型>」（问题时间点上下文所记录的设备类型），或「日志未记录设备类型,无法确认」缺口——该字段即使标记缺失也是必填）。
+- **日志系统版本（iOS/Android 系统版本号）— 必填（输出字段）**——覆盖该问题时间点的 app session 的系统版本号,**从覆盖文件逐字提取（输出字段,不是输入参数）**;**必须始终输出**（显式值记为「日志系统版本 = <X>」（问题时间点上下文所记录的系统版本），或「日志未记录系统版本,无法确认」缺口——该字段即使标记缺失也是必填）。
+- **覆盖的日志文件**——路径 + 时间区间；时间点所在文件为主，邻居文件为上下文。
+- **完整问题上下文原始日志**——时间点周围每一行相关日志（默认 ±30min 窗口，按问题性质调整），每行逐字（含时间戳，一字不改粘贴；不截断 / 总结 / 改写）。
+- **关键日志证据**——错误码 / 异常 / 状态机转换 / 超时 / 失败 / 状态变更，每条为原始行 + 文件名。错误串保持原文；其字面含义在此不解释（不在本 skill 范畴）。
+- **完整业务日志区间（按问题行 TAG / 业务标识串联）**——按 2.5，从问题行提取其 TAG / 业务标识，`grep` / `rg` 全日志目录串联所有带同一标识的行，即该业务从起始到结束的完整日志区间（跨文件，可超 ±30min 窗口与覆盖文件到邻居之外），逐字输出（每行带时间戳 + 文件名）；问题行无标识则回退 ±30min timeline 并标缺口。
+- **关键问题日志（单独输出项）**——2.4 定位的 THE 问题证据行（匹配所述症状者），作为独立输出项，不埋在 timeline / 业务区间 / 关键证据表里。
+- **崩溃 / 异常签名**——若日志或描述表明是崩溃（`.ips` / `.crash` / `Crashed` / `Exception Type:` / `Thread N Crashed:` / native crash 签名，或描述含 闪退 / 崩溃 / crash / EXC_ / SIGSEGV / SIGABRT / SIGKILL / ANR / Watchdog），标记它。本 skill **不做符号化**；标记「符号化主证据缺失」并说明仅含崩溃线程周围的普通日志上下文——符号化不在范畴内。
 
-**No deletion / no summary / no fabrication (铁律):**
-- **No deletion**: every covering log line in the problem context is output verbatim — none may be dropped, even if it seems redundant.
-- **No summary**: the problem timeline may be summarized narratively, but the raw log lines themselves are never summarized — they are pasted verbatim.
-- **No fabrication**: if no log covers the timepoint, or a version marker / crash signature is absent, mark the gap explicitly and take the nearest interval with a noted evidence limitation. Never invent log lines, timestamps, or signatures.
+**不删除 / 不总结 / 不伪造（铁律）：**
+- **不删除**：问题上下文中每一行覆盖日志都逐字输出——一行都不能丢，即使看似冗余。
+- **不总结**：问题 timeline 可叙述性总结，但原始日志行本身绝不总结——逐字粘贴。
+- **不伪造**：若无日志覆盖该时间点，或版本标记 / 崩溃签名缺失，显式标记该缺口并取最近区间带证据局限性说明。绝不编造日志行、时间戳或签名。
 
-## When to Use
-- A decrypted log directory + problem description + problem timepoint are in hand, and the complete raw log context at that timepoint is needed.
-- Before handing log context to code analysis (this output is exactly the Input `code_analytic` now expects — the complete content of key logs / error messages).
-- When you need to confirm which app version a log records, or whether a crash signature is present.
+## 何时使用
+- 手头已有解密日志目录 + 问题描述 + 问题时间点，且需要该时间点的完整原始日志上下文。
+- 在把日志上下文交给代码分析前(本输出即关键日志 / 错误信息的完整内容)。
+- 需要确认日志记录的是哪个 app 版本，或是否存在崩溃签名时。
 
-## When NOT to Use
-- No problem timepoint (obtain it first — it is the sole anchor).
-- Logs not yet downloaded/decrypted (obtain them first; this skill only reads).
-- Pure code analysis with a known key method → use `code_analytic` directly.
-- Crash symbolication needed → this skill only flags the gap; use `ips_symb_translate` or dispatch `jira-fix-single` for symbolication.
+## 何时不使用
+- 没有问题时间点（先获取它——它是唯一锚点）。
+- 日志尚未下载 / 解密（先获取；本 skill 只读）。
+- 已知关键方法的纯代码分析 → 不在本 skill 范畴。
+- 需要崩溃符号化 → 本 skill 仅标记缺口,不做符号化。
 
-## Workflow
+## 流程
 
-### Step 1 — Problem timepoint confirmation (问题时间点确认)
-1. Extract the three parameters (log directory / problem description / problem timepoint).
-2. **The problem timepoint is the sole anchor for Step 2 log location** — without it no log interval can be located. Date only (no time) → ask; fully missing → STOP.
-3. Verify the log directory exists and is non-empty. If not → STOP and report.
-4. Record parameters, enter Step 2.
+### Step 1 — 问题时间点确认
+1. 提取三参（日志目录 / 问题描述 / 问题时间点）。
+2. **问题时间点是 Step 2 日志定位的唯一锚点**——缺它无法定位任何日志区间。只给日期无时间 → 追问；完全缺失 → STOP。
+3. 校验日志目录存在且非空。否则 → STOP 并报告。
+4. 记录参数，进入 Step 2。
 
-### Step 2 — Log location by timepoint (按问题时间点定位日志)
-Goal: locate the log file(s) covering the problem timepoint, extract the timeline (verbatim) + key evidence + recognize crash (crash needs flagging, not symbolication).
+### Step 2 — 按问题时间点定位日志
+目标：定位覆盖问题时间点的日志文件，提取 timeline（逐字）+ 关键证据 + 识别崩溃（崩溃需标记，不符号化）。
 
-#### 2.1 Locate covering log file(s)
-- `ls`/`find` the log directory; list all log files (`.log`/`.txt`/`.json`/`.gz` etc; `.gz` → `gunzip` in place first; other compression → decompress by actual format).
-- Filter files **covering the problem timepoint** by filename timestamp or first/last-line timestamp (log naming varies per project — judge by actual filename/content timestamp, no preset format).
-- Multiple files covering: the timepoint's file is primary; neighbor files are context (problem-before setup, problem-after ripple).
-- No file covers the timepoint → mark the "问题时间点无日志覆盖" gap, take the nearest interval and analyze best-effort with a noted evidence limitation. **Never fabricate.**
+#### 2.1 定位覆盖的日志文件
+- `ls` / `find` 日志目录；列出所有日志文件（`.log` / `.txt` / `.json` / `.gz` 等；`.gz` → 先 `gunzip` 原地解；其他压缩 → 按实际格式解压）。
+- 按文件名时间戳或首 / 末行时间戳筛选**覆盖问题时间点**的文件（日志命名因项目而异——按实际文件名 / 内容时间戳判断，无预设格式）。
+- 多文件覆盖：时间点所在文件为主；邻居文件为上下文（问题前铺垫、问题后涟漪）。
+- 无文件覆盖该时间点 → 标记「问题时间点无日志覆盖」缺口，取最近区间尽力分析并注明证据局限。**绝不伪造。**
 
-#### 2.2 Log app-version confirmation (must do before analysis; must explicitly output the recorded app version)
-Extract the app/version marker **of the app session covering the problem timepoint** from the log (version-marker format varies per project — grep by the project's actual marker: `App version =`/`APPV/<ver>`/`version:`/`CFBundleShortVersionString`/startup banner line/filename version segment). multi-file → use the covering file (the file covering the problem timepoint); **if that file spans multiple app launches/sessions (e.g. multi-day log, app updated mid-file), locate the version marker of the session whose time range contains the problem timepoint — not just any marker in the file**; cross-check. **First confirm what version the log itself records at the problem timepoint (explicit value, verbatim full version string, not just "无法校验"):**
-- **Log has version marker** → extract value X (the exact full version string, verbatim from the covering file's problem-timepoint session); output states "日志应用版本 = X"（问题时间点上下文所记录的应用版本）.
-- **Log has no version marker** → "日志未记录应用版本,无法确认". Continue; flag the version gap.
+#### 2.2 日志应用版本确认（分析前必做；必须显式输出记录的 app 版本）
+从日志中提取**覆盖该问题时间点的 app session** 的 app / 版本标记（版本标记格式因项目而异——按项目实际标记 grep：`App version =` / `APPV/<ver>` / `version:` / `CFBundleShortVersionString` / 启动 banner 行 / 文件名版本段）。多文件 → 用覆盖文件（覆盖该问题时间点的文件）；**若该文件跨多次 app 启动 / session（如多日日志、文件中途 app 更新），定位时间范围包含该问题时间点的那个 session 的版本标记——不是文件里任意一个标记**；交叉核对。**先确认日志本身在问题时间点记录的是什么版本（显式值，逐字完整版本串，不只是「无法校验」）：**
+- **日志有版本标记** → 提取值 X（覆盖文件问题时间点所在 session 的完整版本串，逐字）；输出记「日志应用版本 = X」（问题时间点上下文所记录的应用版本）。
+- **日志无版本标记** → 「日志未记录应用版本,无法确认」。继续；标记版本缺口。
 
-#### 2.2b Log device-type confirmation (must do before analysis; must explicitly output the recorded device type)
-Extract the device's product ID / product model **of the app session covering the problem timepoint** from the log (device-marker format varies per project — grep by the project's actual marker: `device model`/`product`/`productId`/`model`/device-name in startup banner / BLE-connect line / filename segment; same extraction rules as 2.2 app-version: covering file, the session whose time range contains the problem timepoint, verbatim full string, cross-check). First confirm what device the log itself records at the problem timepoint:
-- **Log has device marker** → extract value verbatim from the covering file's problem-timepoint session; output states "日志设备类型 = <产品ID/产品模型>"（问题时间点上下文所记录的设备类型）.
-- **Log has no device marker** → "日志未记录设备类型,无法确认". Continue; flag the gap.
+#### 2.2b 日志设备类型确认（分析前必做；必须显式输出记录的设备类型）
+从日志中提取**覆盖该问题时间点的 app session** 的设备产品ID / 产品模型（设备标记格式因项目而异——按项目实际标记 grep：`device model` / `product` / `productId` / `model` / 启动 banner 里的设备名 / BLE 连接行 / 文件名段；提取规则同 2.2 app 版本：覆盖文件、时间范围包含问题时间点的 session、逐字完整串、交叉核对）。先确认日志本身在问题时间点记录的是什么设备：
+- **日志有设备标记** → 从覆盖文件问题时间点所在 session 逐字提取；输出记「日志设备类型 = <产品ID/产品模型>」（问题时间点上下文所记录的设备类型）。
+- **日志无设备标记** → 「日志未记录设备类型,无法确认」。继续；标记缺口。
 
-#### 2.3 Crash/exception recognition (for output flagging, not symbolication)
-Recognize by log signature + problem description whether this is a crash/exception (only this category needs special flagging):
-- **Crash/exception**: description contains 闪退/崩溃/crash/Exception/EXC_/SIGSEGV/SIGABRT/SIGKILL/卡死重启/ANR/Watchdog etc, or log contains `.ips`/`.crash`/`Crashed`/`Exception Type:`/`Thread \d+ Crashed:`/native crash signature → **this skill does NOT symbolicate** (no dSYM/symbol capability), flag "疑似崩溃,符号化主证据缺失,本 skill 仅含崩溃前后普通日志上下文;建议派 `jira-fix-single` 完整模式符号化". Best-effort locate crash-before/after state from ordinary logs; flag the evidence gap.
-- **Non-crash** (logic/protocol/UI/sync/connection/network/perf/data/permission… any type) → normal flow, no branching by type.
+#### 2.2c 日志系统版本确认（分析前必做；必须显式输出记录的系统版本）
+从日志中提取**覆盖该问题时间点的 app session** 的系统版本（iOS/Android 系统版本号；系统版本标记格式因项目而异——按项目实际标记 grep：`systemVersion` / `OS Version` / `OS version` / `iOS` / `Android` / 启动 banner 里的系统段 / `Build Number`；提取规则同 2.2 app 版本：覆盖文件、时间范围包含问题时间点的 session、逐字完整串、交叉核对）。先确认日志本身在问题时间点记录的是什么系统版本：
+- **日志有系统版本标记** → 从覆盖文件问题时间点所在 session 逐字提取；输出记「日志系统版本 = <X>」（问题时间点上下文所记录的系统版本）。
+- **日志无系统版本标记** → 「日志未记录系统版本,无法确认」。继续；标记缺口。
 
-#### 2.4 Extract timeline + key log evidence
-- `rg`/`grep` the log around the problem timepoint (±reasonable window, default ±30min, adjusted by problem nature); extract **every line verbatim (不截断/总结/改写/重写)** with timestamp → this is the timeline.
-- Key logs: error codes / exceptions / state-machine transitions / timeouts / failures / state-change lines, raw line + filename. Error codes/strings kept verbatim; **do not interpret their literal meaning before code analysis confirms it** (placeholder/misleading text is a code-analysis concern).
-- If logs or the timepoint are missing (2.1 found no coverage and no nearest interval) → STOP and report.
+#### 2.3 崩溃 / 异常识别（用于输出标记，不符号化）
+按日志签名 + 问题描述识别这是否是崩溃 / 异常（只有这类需要特殊标记）：
+- **崩溃 / 异常**：描述含 闪退 / 崩溃 / crash / Exception / EXC_ / SIGSEGV / SIGABRT / SIGKILL / 卡死重启 / ANR / Watchdog 等，或日志含 `.ips` / `.crash` / `Crashed` / `Exception Type:` / `Thread \d+ Crashed:` / native crash 签名 → **本 skill 不符号化**（无 dSYM / 符号能力），标记「疑似崩溃,符号化主证据缺失,本 skill 仅含崩溃前后普通日志上下文」。尽力从普通日志定位崩溃前后状态；标记证据缺口。
+- **非崩溃**（逻辑 / 协议 / UI / 同步 / 连接 / 网络 / 性能 / 数据 / 权限…任意类型）→ 正常流程，不按类型分支。
 
-## Record the location process
-For reproducibility, record how each step was performed — not just a final context dump:
-- Tool used (`ls`/`find`/`gunzip`/`grep`/`rg`/`Read`).
-- Covering file path(s) + how the timepoint coverage was determined (filename timestamp or first/last-line timestamp).
-- The ±window chosen and why.
+#### 2.4 提取 timeline + 关键日志证据
+- `rg` / `grep` 问题时间点周围日志（±合理窗口，默认 ±30min，按问题性质调整）；提取**每一行逐字（不截断 / 总结 / 改写 / 重写）**带时间戳 → 即 timeline。
+- 关键日志：错误码 / 异常 / 状态机转换 / 超时 / 失败 / 状态变更行，原始行 + 文件名。错误码 / 串保持原文；**在代码分析确认前不解释其字面含义**（占位 / 误导文本是代码分析范畴）。
+- **用问题描述定位所述问题行 + 区分同窗 decoy（铁律）**：问题描述所述症状（caller 给定的任意症状，本 skill 不预设业务关键词）用于在关键证据里**定位真正所述问题的行**——匹配所述症状者 = THE 问题证据；同窗内出现的**与所述症状无关的错误 / 异常 / 失败行**是**另一个问题**，明确标「不同问题，非所述症状，仅作上下文」，**不得并作所述问题的证据 / 涟漪**。涟漪仅指与所述问题有因果关联的后续事件，不是窗内每一个错误行。
+- 若日志或时间点缺失（2.1 未找到覆盖且无最近区间）→ STOP 并报告。
 
-A reader must be able to re-locate the same context.
+#### 2.5 完整业务日志区间（按 TAG / 业务标识串联）+ 关键问题日志单独输出
+找到问题行（2.4 定位的 THE 问题证据行）后，**从该行提取其 TAG 或业务标识**——日志本身所带的任意标识（如 transaction / request / session / flow ID 字段，本 skill 不预设业务关键词，只取日志实际记录的标识）。用该标识在**整个日志目录**内 `grep` / `rg` 串联**所有带同一标识的行**——即该业务从起始到结束的**完整日志区间**（跨文件，可能超出 ±30min 窗口与覆盖文件到邻居之外）。逐字输出该完整业务区间（每行带时间戳 + 文件名）。
+- **问题行无 TAG / 业务标识** → 标缺口，回退以 2.4 的 ±30min timeline 作为业务区间，不伪造串联。
+- **关键问题日志作为单独输出项**：2.4 定位的 THE 问题证据行（匹配所述症状者）单独成项输出，不埋在 timeline / 业务区间 / 关键证据表里。
+- 同窗内**不同标识**的行（另一业务）不并作本业务区间（与 2.4 decoy 规则一致）。
 
-## Stop / boundary
-- **Log analysis only**: no code analysis (that's `code_analytic`), no symbolication (flag gap → `ips_symb_translate` / `jira-fix-single`), no `Edit`/`Write`, no commit, no Jira comment, no Feishu.
-- **Does not download/decrypt logs**: the log directory is supplied already decrypted. For downloading → `jira_attachments` skill / `jira-fix-single` / `ufi-analytic` agent / `ufi-miwear-analytic` agent.
-- **Does not fabricate**: missing log / missing version / missing crash signature → mark the gap explicitly, never fill with speculation.
-- **Does not interpret error-string meaning**: error strings are output verbatim; whether they reflect real runtime state is a `code_analytic` concern.
-- **只依赖日志目录内的日志(独立分析铁律)**:**所有输出日志内容只取自给定日志目录内的日志文件**——认真仔细读取覆盖文件,逐行读,不 skim/跳读/挑选。**不参考任何外部上下文**:session 历史、其他问题结论、其他日志目录、caller 对日志内容的假设、问题描述里的猜测,一律不作为日志内容来源。问题描述仅用于判定「什么算问题上下文」(找哪类错误 / 哪个时间窗),不作为日志内容来源;日志原文只从目录内的文件 `Read`/`grep` 取。
+## 记录定位过程
+为可复现，记录每步如何执行——不只给最终上下文 dump：
+- 所用工具（`ls` / `find` / `gunzip` / `grep` / `rg` / `Read`）。
+- 覆盖文件路径 + 时间点覆盖如何确定（文件名时间戳或首 / 末行时间戳）。
+- 所选 ±窗口及理由。
 
-## Quick Reference
+读者须能重新定位同一上下文。
 
-| Step | Tool | Output |
+## 停止 / 边界
+- **仅日志分析**:不做代码分析、不符号化(标记缺口,不做符号化)、不 `Edit` / `Write`、不 commit、不评论 Jira、不飞书。
+- **不下载 / 解密日志**:日志目录是已解密传入的,本 skill 只读。
+- **不伪造**：缺日志 / 缺版本 / 缺崩溃签名 → 显式标记缺口，绝不用猜测填补。
+- **不解释错误串含义**:错误串逐字输出;是否反映真实运行态不在本 skill 范畴。
+- **只依赖日志目录内的日志（独立分析铁律）**：**所有输出日志内容只取自给定日志目录内的日志文件**——认真仔细读覆盖文件，逐行读，不 skim / 跳读 / 挑选。**不参考任何外部上下文**：session 历史、其他问题结论、其他日志目录、caller 对日志内容的假设、问题描述里的猜测，一律不作为日志内容来源。问题描述仅用于判定「什么算问题上下文」（找哪类错误 / 哪个时间窗），不作为日志内容来源；日志原文只从目录内文件 `Read` / `grep` 取。
+
+## 快速参考
+
+| 步骤 | 工具 | 输出 |
 |---|---|---|
-| 1. Timepoint confirmation | param extraction + `ls`/`find` dir | confirmed anchor + dir valid |
-| 2.1 Covering file | `ls`/`find`/`gunzip`/`Read` | covering file(s) + interval |
-| 2.2 App version | `grep`/`rg` version marker | "日志应用版本 = X" or gap |
-| 2.2b Device type | `grep`/`rg` device marker | "日志设备类型 = <ID/模型>" or gap |
-| 2.3 Crash recognition | signature grep | crash flag or non-crash |
-| 2.4 Timeline + evidence | `rg`/`grep` ±window | verbatim timeline + key evidence |
+| 1. 时间点确认 | 参数提取 + `ls` / `find` 目录 | 确认锚点 + 目录有效 |
+| 2.1 覆盖文件 | `ls` / `find` / `gunzip` / `Read` | 覆盖文件 + 区间 |
+| 2.2 应用版本 | `grep` / `rg` 版本标记 | 「日志应用版本 = X」或缺口 |
+| 2.2b 设备类型 | `grep` / `rg` 设备标记 | 「日志设备类型 = <ID/模型>」或缺口 |
+| 2.2c 系统版本 | `grep` / `rg` 系统版本标记 | 「日志系统版本 = <X>」或缺口 |
+| 2.3 崩溃识别 | 签名 grep | 崩溃标记或非崩溃 |
+| 2.4 timeline + 证据 | `rg` / `grep` ±窗口 | 逐字 timeline + 关键证据 |
 
-## Common Mistakes
-- Summarizing log lines instead of pasting verbatim → loses the actual evidence.
-- Dropping "redundant" lines → the dropped line is often the real signal.
-- Interpreting an error string's meaning before code analysis → placeholder/misleading text gets treated as real state.
-- Inventing log lines/timestamps when no coverage exists → fabricates evidence; must mark gap + take nearest with limitation.
-- Skipping app-version confirmation → can't tell which build's logs are being read.
-- Skipping device-type confirmation → can't tell which device's logs are being read (ticket-stated device may differ from the log's actual device).
-- Doing code analysis / symbolication here → scope creep; this skill is log-context only.
-- Relying on external context (session history, other issues, caller assumptions, guesses in the problem description) instead of only the given log directory → pollutes the log context with non-evidence; the directory's logs are the sole source.
-- Skimming/skipping covering files instead of reading them carefully line by line → misses the actual problem-timepoint lines.
+## 常见错误
+- 总结日志行而非逐字粘贴 → 丢失真实证据。
+- 丢掉「冗余」行 → 被丢的往往是真实信号。
+- 代码分析前就解释错误串含义 → 占位 / 误导文本被当成真实状态。
+- 无覆盖时编造日志行 / 时间戳 → 伪造证据；必须标记缺口 + 取最近区间带局限。
+- 跳过应用版本确认 → 不知道在读哪个 build 的日志。
+- 跳过设备类型确认 → 不知道在读哪个设备的日志（工单所述设备可能与日志实际设备不同）。
+- 跳过系统版本确认 → 不知道在读哪个系统版本的日志（崩溃/兼容性问题常依赖系统版本）。
+- 在此做代码分析 / 符号化 → 范围蔓延；本 skill 仅日志上下文。
+- 依赖外部上下文（session 历史、其他问题、caller 假设、问题描述里的猜测）而非只读给定日志目录 → 用非证据污染日志上下文；目录内日志是唯一来源。
+- skim / 跳读覆盖文件而非逐行认真读 → 漏掉问题时间点实际所在行。
+- 把同窗内与所述症状无关的错误 / 超时行（decoy）并作所述问题的证据 / 涟漪，而非用问题描述症状词定位真问题行并标「不同问题，仅上下文」→ 模糊真正问题证据、把无关错误当成问题成因。
+- 找到问题行后不提取其 TAG / 业务标识串联整个业务区间（grep 全目录同标识所有行）→ 只给 ±30min 时间窗片段，漏掉业务起始 / 结束（可能超 ±30min 窗、跨邻居文件）的完整业务日志；关键问题日志未作单独输出项 → 埋在 timeline / 证据表里、不突出所述问题核心行。

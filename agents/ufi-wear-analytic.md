@@ -68,7 +68,7 @@ analysis-only and conclusion-only: no code edit, no commit, no Jira comment, no 
 
 **目的**：同一版本已分析过的反馈不重复跑，只跑未分析的。读飞书 wiki `<WIKI_TOKEN>`（按 `platform` 选，见「目的地映射」）内**同版本的表格**（`title == 本版本` 的 sheet），取已分析反馈编号，从 `<ID_LIST>` 过滤掉。`<TEMPLATE_SHEET>` 是模板（供 copy 建新版本表 + 学列结构），不存数据、不作去重源。
 
-**1c.0 加载 feishu skill + 解析 wiki**：`Skill(skill="feishu")` 加载（飞书 URL 强制走该 skill，**禁 `WebFetch`**）。按 `platform` 查「目的地映射」定 `<WIKI_TOKEN>` + `<TEMPLATE_SHEET>` + 模板列结构（缓存全程用）。`feishu fetch "https://mi.feishu.cn/wiki/<WIKI_TOKEN>"` → 取 `token` = `<WIKI_TOKEN>`（确认）+ `sheets[]`（各 sheet `title`/`sheetId`）。CLI 语法/返回字段以 feishu skill 为唯一来源。缓存 `<WIKI_TOKEN>` + `<TEMPLATE_SHEET>` + `sheets[]` 供 Step 2f。**本版本** = 1b 表格 版本号 列（若表格带版本号，优先；同版本聚合应一致）> Step 1a Jira 预期 APP 版本 > 1b 表格首条反馈版本号。
+**1c.0 加载 feishu skill + 解析 wiki**：`Skill(skill="feishu")` 加载（调用参数铁律：加载即读其入参声明，按声明整理参数后传入；feishu 入参=飞书 URL/资源操作请求，走 `feishu <模块> <子命令>` CLI；飞书 URL 强制走该 skill，**禁 `WebFetch`**；当前快照，以加载读到的为准）。按 `platform` 查「目的地映射」定 `<WIKI_TOKEN>` + `<TEMPLATE_SHEET>` + 模板列结构（缓存全程用）。`feishu fetch "https://mi.feishu.cn/wiki/<WIKI_TOKEN>"` → 取 `token` = `<WIKI_TOKEN>`（确认）+ `sheets[]`（各 sheet `title`/`sheetId`）。CLI 语法/返回字段以 feishu skill 为唯一来源。缓存 `<WIKI_TOKEN>` + `<TEMPLATE_SHEET>` + `sheets[]` 供 Step 2f。**本版本** = 1b 表格 版本号 列（若表格带版本号，优先；同版本聚合应一致）> Step 1a Jira 预期 APP 版本 > 1b 表格首条反馈版本号。
 
 **1c.1 定位同版本 sheet + 学列结构 + 取已分析**：从 `sheets[]` 找 `title == "<本版本>"` 的 sheet：
 - **存在**（`<VER_SHEET>`）→ `feishu sheet read "<WIKI_TOKEN>" "<VER_SHEET>!A1:Z500"`：表头行 = 列结构（定位 哪列=反馈编号/设备/版本/时间/日志…，缓存列映射供 2f 建行 JSON）；所有数据行的 反馈编号 = `已分析集`（该 sheet 即本版本，sheet 内全部反馈编号均属已分析，**无需再按版本列过滤**）。缓存 `<VER_SHEET>` 供 2f 直接 append。
@@ -151,7 +151,7 @@ GET /main/data?appid=0&pageSize=20&currentPage=1&productName=<platform>&displayL
 
 ## 2c — 解密原始日志（`log_decryption` skill → `<DEST>/<ID>/decryption/`）
 
-`Skill(skill="log_decryption")` 加载该 skill，把 `<DEST>/<ID>/`（含 `encrypt_*` 加密源）交给它——skill 在该目录下创建 `decryption/` 子目录，自走「服务端取 key + 本地 AES 解密 + 按 magic 解压 + 递归嵌套不动点」全流程，解密可读日志落 `<DEST>/<ID>/decryption/`。加密源 `encrypt_*` 保留。
+`Skill(skill="log_decryption")` 加载该 skill（调用参数铁律：加载即读其入参声明，按声明整理参数后传入；log_decryption 入参=含 `encrypt_*` 的日志目录；当前快照，以加载读到的为准），把 `<DEST>/<ID>/`（含 `encrypt_*` 加密源）交给它——skill 在该目录下创建 `decryption/` 子目录，自走「服务端取 key + 本地 AES 解密 + 按 magic 解压 + 递归嵌套不动点」全流程，解密可读日志落 `<DEST>/<ID>/decryption/`。加密源 `encrypt_*` 保留。
 
 - 流程以 skill 为唯一来源（加密格式 / AES 参数 / do-JS 转义铁律 / 不动点循环 / 入口脚本），本 agent 不重复、不自行实现解密、不绕过 skill 用裸 node/grep。入口：`bash <skill_dir>/run_decrypt_loop.sh <DEST>/<ID>`。
 - 失败显式记录：key 取不到 / 文件损坏 / skill 报错 → 该条标「解密失败」，2d 不 dispatch，跳下一条。
@@ -160,7 +160,9 @@ GET /main/data?appid=0&pageSize=20&currentPage=1&productName=<platform>&displayL
 
 ## 2d — dispatch log-code-analytic 分析（非阻塞 dispatch；返回后排空 2e/2f）
 
-对有解密日志的反馈，dispatch `log-code-analytic`（subagent_type=`log-code-analytic`），传：
+**dispatch 前强制（调用参数铁律）**：先 `Read ~/.claude/agents/log-code-analytic.md`，定位其「输入参数」段，按其声明的入参从该条反馈的 2a/1b 元数据 + 2c 解密目录整理各参数值；缺必填 → 该条标「缺必填参数,未分析」跳过。下方 5 参为当前快照，以运行时读到的为准。
+
+对有解密日志的反馈，dispatch `log-code-analytic`（subagent_type=`log-code-analytic`），传（当前快照，以运行时 Read 到的为准）：
 
 ```
 问题描述 = 该条投诉（2a/1b）
