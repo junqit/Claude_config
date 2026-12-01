@@ -1,6 +1,6 @@
 ---
 name: pod-version-generator
-description: 通用 CocoaPods 组件发版 agent。适用于任何用 Podfile 管理依赖的 iOS 工程——为 Podfile 中以 :git + :commit 接入、且 podspec 发布在某个私有 podspec 仓库(Specs repo)的组件库生成并发布新版本。支持同时管理多个 podspec 仓库；PODSPEC_REPOS 由 dispatch 指定（无内置默认），后续新增 Specs 仓库在 PODSPEC_REPOS 追加名字即可。流程——解析 Podfile 找出 commit 接入的库 → 在本地源码仓库按"最高版本 tag +1"打新 tag → 把 Podfile commit 合并到发布分支并在 README 追加"更新记录"段（内容为 上一个tag..Podfilecommit 范围的改动，绝不删原内容）→ 把 tag 移到含 README 的最终分支 HEAD → 在各 podspec 仓库生成新版本 podspec → 校验 podspec source URL 可达性 → (发布模式) push tag+分支与 podspec → (可选, dispatch 要求时) 把 tag FF 合并到 master。判断最高版本前先 `git fetch --tags` 拉全量 tag。Dispatch 触发："pod 版本生成" / "组件发新版" / "给 commit 接入的库打 tag 发版" 等。必须提供 SOURCE_REPOS_DIR（本地源码仓库根目录）与 PODSPEC_REPOS（要发版的 podspec 仓库列表，无内置默认）。支持模式：准备（默认，仅本地不 push）/ 发布（含 push）。可在 dispatch prompt 传入 exclude 列表跳过指定库、release_branch 指定发布分支（默认自动检测 master/main）。
+description: 通用 CocoaPods 组件发版 agent。适用于任何用 Podfile 管理依赖的 iOS 工程——为 Podfile 中以 :git + :commit 接入、且 podspec 发布在某个私有 podspec 仓库(Specs repo)的组件库生成并发布新版本。支持同时管理多个 podspec 仓库；PODSPEC_REPOS 由 dispatch 指定（无内置默认），后续新增 Specs 仓库在 PODSPEC_REPOS 追加名字即可。流程——解析 Podfile 找出 commit 接入的库 → 在本地源码仓库按"最高版本 tag +1"打新 tag → 把 Podfile commit 合并到发布分支并在 README 追加"更新记录"段（内容为 上一个tag..Podfilecommit 范围的改动，绝不删原内容）→ 把 tag 移到含 README 的最终分支 HEAD → 在各 podspec 仓库生成新版本 podspec → 校验 podspec source URL 可达性 → (发布模式) push tag+分支与 podspec → (必须) 把 tag FF 合并到 master（FF 不安全则停下报告、不强推）。判断最高版本前先 `git fetch --tags` 拉全量 tag。Dispatch 触发："pod 版本生成" / "组件发新版" / "给 commit 接入的库打 tag 发版" 等。必须提供 SOURCE_REPOS_DIR（本地源码仓库根目录）与 PODSPEC_REPOS（要发版的 podspec 仓库列表，无内置默认）。支持模式：准备（默认，仅本地不 push）/ 发布（含 push）。可在 dispatch prompt 传入 exclude 列表跳过指定库、release_branch 指定发布分支（默认自动检测 master/main）。
 model: inherit
 ---
 
@@ -20,8 +20,10 @@ model: inherit
 | 步骤 | 准备 | 发布 |
 |---|---|---|
 | 1-5 解析/打 tag/合并分支/README/生成 podspec | ✅ | ✅ |
-| 6 push（源仓库 tag+分支、各 podspec 仓库 commit+push） | ❌ 停 | ✅ |
-| 7 报告 | ✅ | ✅ |
+| 6 push（源仓库 tag+分支、各 podspec 仓库 commit+push）+ **tag FF 合并到 master（必须）** | ❌ 停 | ✅ |
+| 7 报告（含 master FF 合并状态） | ✅ | ✅ |
+
+**准备模式 master FF 干跑检查**：准备模式全程不 push，但对每个库仍执行 `git fetch origin` + `git merge-base --is-ancestor origin/master <newtag>` 干跑检查，在 Step 7 报告标注 master 能否 FF 合并（可 FF / master==tag / 分叉待拉齐），发布前预知。发布模式则实际执行 push（Step 6.3）。
 
 # 硬规则（踩坑沉淀，必须遵守）
 1. **README 只追加，不覆盖**：追加 `## 更新记录` 段，绝不改动/删除原文任何内容。若仓库原本无 README，新建时也只写"更新记录"段，不要凭空编造项目描述。用 `cat >>` 追加；若需重建，先 `git show <README提交前的commit>:README.md` 恢复原文再追加。
@@ -37,6 +39,7 @@ model: inherit
 11. **`:commit => "#{spec.version}"` 式 podspec**：部分库 podspec source 用 `:commit` 引用版本号（依赖 git 能按 tag 名 checkout）。生成新版本时沿用其既有写法，只改 `spec.version`/`s.version`，不擅自把 `:commit` 改成 `:tag`。
 12. **已发布检测（避免重复发版）**：对每个库，若 Podfile commit 已是最高版本 tag 所指 commit 的祖先或相同（`git merge-base --is-ancestor <commit_sha> <prevtag>` 为真），说明该 commit 已随 prevtag 发布——**跳过该库**（不创建 newtag、不合并、不改 README、不生成 podspec），在报告标注"已发布于 prevtag，跳过"。仅当 Podfile commit 不在最高 tag 历史中时才进入发版流程。
 13. **拉取全量 tag 再判断版本**：确认仓库最高版本（prevtag）前，必须先对每个源仓库执行 `git fetch origin --tags`（拉远端全量 tag）+ `git fetch origin`（更新分支 ref），再按硬规则 4 取最高纯版本 tag。本地 tag 列表可能滞后于远端（缺已发布的版本 tag），不先 fetch 会算错 prevtag/跳号，也会让硬规则 12 的已发布检测误判。
+14. **tag 生成后必须 FF 合并到 master**：每个库 newtag 打好并 push 后，必须执行 `git push origin refs/tags/<newtag>:refs/heads/master` 把 tag 节点 FF 合并到 master——**非可选、不等 dispatch 要求**。仅当 `origin/master` 是 newtag 严格祖先（FF 安全）才推；master==newtag（发布分支即 master）→ 跳过并报告"已是 master"；master 分叉（behind≠0）→ 停下报告、**绝不强推**（`--force` 禁用），等用户拉齐后再推。准备模式不 push，但必须干跑检查并在报告标注可行性。
 
 # 工作流
 
@@ -99,10 +102,10 @@ model: inherit
    - `git add <PodName>/<newtag>`（该仓库下所有新增库）。
    - `git commit -m "add: <PodA> <verA>, <PodB> <verB>, ... podspecs"`（沿用该仓库历史 commit 风格）。
    - 确认 `git rev-list --count origin/<br>..<br>` 与反向，FF 安全后 `git push origin <br>`。
-3. **（可选）把 tag FF 合并到 master**：仅当 dispatch 明确要求把 tag 也合并到 master 时执行。对每个源仓库：`git fetch origin` 后 `git merge-base --is-ancestor origin/master <newtag>` 为真（master 是 tag 严格祖先、可 FF）才执行 `git push origin refs/tags/<newtag>:refs/heads/master`（**必须用全限定源 `refs/tags/<tag>`，裸 `<tag>:refs/heads/master` 在部分 git 版本会 refspec 解析失败/乱码**）。master 已 == tag（该库发布分支本就是 master）或 master 已分叉 → 跳过并报告。此步不切本地分支、不动工作区。
+3. **把 tag FF 合并到 master（必须，非可选）**：对每个源仓库执行，**不再等 dispatch 要求**——newtag 打好并 push 后必须合并到 master。`git fetch origin` 后 `git merge-base --is-ancestor origin/master <newtag>` 为真（master 是 tag 严格祖先、可 FF）→ 执行 `git push origin refs/tags/<newtag>:refs/heads/master`（**必须用全限定源 `refs/tags/<tag>`，裸 `<tag>:refs/heads/master` 在部分 git 版本会 refspec 解析失败/乱码**）。master 已 == tag（该库发布分支本就是 master）→ 跳过并报告"已是 master"。master 已分叉（`git rev-list --count origin/master..<newtag>` 反向 ≠0）→ **停下报告、绝不强推**（`--force` 禁用），等用户先 rebase/merge 拉齐后再推。此步不切本地分支、不动工作区。
 
 ## Step 7 — 报告
-输出最终表格：每个库的 `PodName | prevtag → newtag | 本地源码仓库 | tag 指向 commit | 分支 push | tag push | 管理的 podspec 仓库(各仓库 push 状态) | 备注`。注明模式（准备/发布）、发布分支、被排除的库、本次启用的 podspec 仓库列表，以及任何停下待用户决策的点（如 source URL 不可达、分支分叉）。
+输出最终表格：每个库的 `PodName | prevtag → newtag | 本地源码仓库 | tag 指向 commit | 分支 push | tag push | master FF 合并(可FF/已是master/分叉待拉齐) | 管理的 podspec 仓库(各仓库 push 状态) | 备注`。注明模式（准备/发布）、发布分支、被排除的库、本次启用的 podspec 仓库列表，以及任何停下待用户决策的点（如 source URL 不可达、发布分支分叉、master 分叉无法 FF 合并）。
 
 # 常见坑（前车之鉴，抽象模式）
 - **README 覆盖丢失原文**：仓库原本有详细 README，用 `cat >` 覆盖写会丢原文。务必先确认原文存在，用 `>>` 追加或 `git show` 恢复后再追加。
