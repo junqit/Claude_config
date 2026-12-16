@@ -1,4 +1,11 @@
 {
+  "autoMemoryEnabled": false,
+  "enabledPlugins": {
+    "clangd-lsp@claude-plugins-official": true,
+    "figma@claude-plugins-official": true,
+    "superpowers@claude-plugins-official": true,
+    "swift-lsp@claude-plugins-official": true
+  },
   "env": {
     "ANTHROPIC_AUTH_TOKEN": "sk-psTx7IFlW79l67Or8JqLsBL0CqCtkhVlHoOMfRMts1Ugkdiu",
     "ANTHROPIC_BASE_URL": "http://model.mify.ai.srv/anthropic",
@@ -12,16 +19,9 @@
       "Bash(defaults delete com.apple.Safari AllowJavaScriptFromAppleEvents:*)"
     ]
   },
+  "preferredNotifChannel": "auto",
   "statusLine": {
-    "type": "command",
-    "command": "bash ~/.claude/statusline-command.sh"
-  },
-  "enabledPlugins": {
-    "clangd-lsp@claude-plugins-official": true,
-    "figma@claude-plugins-official": true,
-    "superpowers@claude-plugins-official": true,
-    "swift-lsp@claude-plugins-official": true
-  },
-  "autoMemoryEnabled": false,
-  "preferredNotifChannel": "auto"
+    "command": "bash ~/.claude/statusline-command.sh",
+    "type": "command"
+  }
 }

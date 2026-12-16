@@ -6,11 +6,11 @@ description: Use when posting a comment/note (备注) to a Jira issue on jira-ph
 # Jira Comment
 
 ## Overview
-对提供的 issue key/URL + 内容，按团队既有格式给 Jira 工单添加备注/评论。按 host 选 MCP 服务器，post 正文，区分「修复备注」与「非修复备注」两种格式。本 skill 只负责按格式 post **caller 提供的内容**，不分析、不生成结论。
+对提供的 issue key/URL + 内容，按团队既有格式给 Jira 工单添加备注/评论。按 host 选 MCP 服务器，post 正文，区分「修复备注」「非修复备注」「日志无法支持分析」三种格式。本 skill 只负责按格式 post **caller 提供的内容**，不分析、不生成结论。
 
 ## Inputs
 - **issue key 或 URL**（如 `LSQ69-2535` / `https://jira-phone.mioffice.cn/browse/LSQ69-2535`）。
-- **场景 + 字段内容**（caller 提供，见下两种格式）。
+- **场景 + 字段内容**（caller 提供，见下三种格式）。
 
 **缺必填 → STOP**：缺 issue key/URL，或 caller 未提供场景+字段内容 → STOP 报 caller（本 skill 只 post caller 提供的内容，不分析、不生成结论、不臆造字段）。
 
@@ -25,7 +25,7 @@ description: Use when posting a comment/note (备注) to a Jira issue on jira-ph
 - 两 server 都失败 → **如实回执报错原文，禁止伪造成功**（不得谎称已 post、不得编 comment id）。
 - **重写已有评论**用 `mcp__JiraMCP__jira_edit_comment(issue_key, comment_id, body)`（jira-phone）/ 对应 old-mi-jira 的 `jira_comment_update_tool`。「重新填写/重写」场景用 edit，避免重复评论。
 
-## Comment formats（团队既有，二选一）
+## Comment formats（团队既有，三选一）
 
 ### 场景一：修复的备注（问题在 APP 层且已修复）
 只含 6 字段，**每字段一行，简单一行描述**：
@@ -59,6 +59,19 @@ description: Use when posting a comment/note (备注) to a Jira issue on jira-ph
 - **关键日志必须整行原文**，用代码块 ``` ``` 包裹（防 Markdown 把方括号当链接吞掉）。
 - **去废话原则**：不列举对当前问题显而易见、无信息量的排除项（如纯软件问题写"硬件层无关"、纯 HTTP 写"SDK 层无关"）。只写与问题直接相关的关键排除依据和定位证据。评论精炼。
 - 关键日志是评论主体；分析事件线可总结。
+
+### 场景三：当前日志无法支持分析（缺关键日志，无法下结论）
+当前日志不足以支撑根因分析时使用（如仅有设备端日志、缺 APP 端日志，或关键时间点/通道日志缺失）。**不下根因结论、不臆测**，只说明日志缺口并提出复测与日志要求。
+```
+<一句话说明现有日志为何无法支撑分析：现有日志范围 + 缺失的关键日志/通道/时间点>
+
+【复测要求】<复现机型/操作步骤/验证点>
+
+【日志要求】<需补抓的日志通道/抓取时机/关键判定标志，说明补抓后可确认/区分什么>
+```
+- **禁止下根因结论**（场景二的【分析事件线】/【建议】结论贴法不适用——日志不足时不得臆测根因，只给日志缺口 + 补抓要求）。
+- **【日志要求】须可执行**：写清补抓哪个日志通道、什么时机抓、抓到后能确认/区分什么。
+- 日志缺口要具体（如「仅设备端日志、缺 APP 端日志」「缺问题时间点日志」），不写「日志不足」这类无信息量的话。
 
 ## Body format（JiraMCP 实测渲染规则，必读）
 JiraMCP 的 `jira_add_comment` / `jira_edit_comment` 对正文有固定 mangle，**Jira wiki markup 与 Markdown 都踩同样的坑**——按下列实测规则写才能干净渲染：

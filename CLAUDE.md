@@ -48,6 +48,11 @@ skill 调用经 `Skill(skill=<name>)` 加载即读到其入参声明（SKILL.md 
 
 以下 agent 是通用能力，跨项目可用。遇到对应场景**优先用 Agent 工具 dispatch 对应 agent**，在 prompt 里指定模式 / 必要参数：
 
+### log-code-analytic
+- **触发**：用户给日志（文件/目录）+ 问题描述 + 问题时间点，要求分析根因/定位原因——不论入口是 Jira（经 `jira-fix-single`）还是直接给日志。
+- **参数**：问题描述、问题时间点（日期+时分）、日志目录（已解密，只读）、代码路径（默认 `$PWD`）、预期版本（可选）。
+- **规则**：dispatch `log-code-analytic`（内部走 `log_analytic` + `code_analytic` skill + 交叉验证 5 步流程），**不自己手动做 log_analytic grep + 代码推断下结论**。根因必须日志原文 + 代码调用栈双重实证支撑才给；任一侧缺标"未确认"+ 补抓清单。纯分析，不修复/不 commit/不评论/不飞书。
+
 ### jira-fix-single
 - **触发**：单个 Jira bug 的修复 / 分析 / 端到端处理（读单 + 分析日志和调用栈 + **崩溃 `.ips` 符号化（dSYM 经 `mail_attachment` 从 CI 邮件取）** + 改码用 `program_coder`（编辑代码逻辑 + 格式化）+ 飞书自测报告 + 推独立分支 + Jira 评论）。
 - **模式**：`仅分析` / `仅修复` / `完整`（默认），dispatch prompt 里写明。

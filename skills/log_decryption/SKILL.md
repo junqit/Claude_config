@@ -16,8 +16,8 @@ description: Use when needing to decrypt Xiaomi wear/phone encrypted feedback lo
 - 文件前缀 `encrypt_` 的 `.log`/`.zip`/`.tar.gz`（来自 feedback.pt.xiaomi.com 下载）
 
 **When NOT to use:**
-- 还没下载日志 → 先 `ufi-miwear-analytic` agent 下载
-- 要分析日志内容 → 交给 `log-code-analytic` / `ufi-analytic`
+- 还没下载日志 → 先 `ufi-wear-analytic` agent 下载
+- 要分析日志内容 → 交给 `log-code-analytic` / `ufi-wear-analytic`
 
 **缺必填 → STOP**：传入目录不含 `encrypt_*` 文件、或目录为空/不存在 → STOP 报 caller（无加密源可解密）；不得对非 `encrypt_` 前缀文件强行解密或臆造 key。
 
@@ -88,4 +88,4 @@ node <skill_dir>/decrypt.js <encFile> <base64Key> [outFile]
 | `do JavaScript` 里用 `\n` / `"` / `/\s/` | AppleScript `-2741` 解析错 | 单引号 + `String.fromCharCode(10)` |
 | 一个 decipher 处理所有 group | IV 连续，解密错 | 每 group 新建 decipher（IV 重置） |
 | 删 `encrypt_` 源文件 | 嵌套循环无法重扫 | 保留 `encrypt_`，只输出到 `decryption/` |
-| 轮询匹配 `*.zip.download` 半成品 | 抓到半成品 | 本 skill 只解密已落盘的 `encrypt_*`，下载交给 `ufi-miwear-analytic` |
+| 轮询匹配 `*.zip.download` 半成品 | 抓到半成品 | 本 skill 只解密已落盘的 `encrypt_*`，下载交给 `ufi-wear-analytic` |
